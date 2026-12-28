@@ -20,11 +20,11 @@ go build -o basic ./examples/basic  # build the example server
 ./basic serve                       # run PocketBase with pb-nebula on :8090
 ```
 
-Admin UI at `http://127.0.0.1:8090/_/`. Data is written to `./pb_data` by default (see `examples/basic/main.go:163` `init()` — it sets `PB_DATA_DIR` if unset).
+Admin UI at `http://127.0.0.1:8090/_/`. Data is written to `./pb_data` by default (see `examples/basic/main.go` `init()` — it sets `PB_DATA_DIR` if unset).
 
 `go test ./...` runs the test suite — the pure packages (`internal/cert`, `internal/ipam`, `internal/config`, `internal/types`, root options) are covered. Hook behavior is mostly not, so **tier and fan-out changes have to be verified by hand against `examples/basic`**. That gap is not theoretical: a missing config-only tier entry for `is_relay` was caught only by driving the running app.
 
-The exception is `inactive_host_test.go` in the root package, which boots a real PocketBase against `t.TempDir()` (about a quarter of a second, skipped under `-short`) and drives the host hooks through `app.Save` and through the record API's router. It is the pattern to copy for the next hook behavior worth pinning. Two habits it depends on: **reload the record before every update**, because `Original()` is the state at the last read and a record saved twice in memory never presents a `renew` false -> true edge; and **pair each "certificate unchanged" with a "certificate changed" on the same host**, or the assertion passes against a hook that never ran.
+The exceptions are the root-package tests that boot PocketBase. `inactive_host_test.go` boots a real PocketBase against `t.TempDir()` (about a quarter of a second, skipped under `-short`) and drives the host hooks through `app.Save` and through the record API's router. It is the pattern to copy for the next hook behavior worth pinning. Two habits it depends on: **reload the record before every update**, because `Original()` is the state at the last read and a record saved twice in memory never presents a `renew` false -> true edge; and **pair each "certificate unchanged" with a "certificate changed" on the same host**, or the assertion passes against a hook that never ran.
 
 DB-backed validators keep their rules in a pure unexported half (`validateUnsafeNetworks`, `validateUnsafeRoutes`) with the exported method doing only the record lookup, so the rules stay testable.
 
@@ -33,7 +33,7 @@ DB-backed validators keep their rules in a pure unexported half (`validateUnsafe
 ## Architecture
 
 ### Initialization order matters
-`Setup()` (nebula.go:77) registers a single `OnBootstrap` hook. On bootstrap, `initializeComponents()` wires everything in this fixed order because later components depend on earlier ones:
+`Setup()` (nebula.go) registers a single `OnBootstrap` hook. On bootstrap, `initializeComponents()` wires everything in this fixed order because later components depend on earlier ones:
 
 1. **collections.Manager** — creates `nebula_ca`, `nebula_networks`, `nebula_hosts` (must run first; other components query these by name).
 2. **cert.Manager** — stateless wrapper over `slackhq/nebula/cert` for CA + host cert generation.
@@ -331,7 +331,7 @@ Call sites in `internal/sync/manager.go`:
 If you add a new sensitive field, route writes through `EncryptAndSet` and reads through `DecryptField`. Don't bypass — silent plaintext leaks are the failure mode.
 
 ### EventFilter escape hatch
-`Options.EventFilter func(collectionName, eventType string) bool` lets callers suppress specific regeneration events (e.g., skip `network_update` fan-out). Event type constants are in `internal/types/types.go` and re-exported paths go through `nebula.go`'s imports. When adding a new event, add the constant in `types` and consult `EventFilter` at the appropriate hook site.
+`Options.EventFilter func(collectionName, eventType string) bool` lets callers suppress specific regeneration events (e.g., skip `network_update` fan-out). Event type constants are in `internal/types/types.go` which a consumer cannot import: callers compare with the string. When adding a new event, add the constant in `types` and consult `EventFilter` at the appropriate hook site.
 
 ## Conventions worth matching
 

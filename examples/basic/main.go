@@ -76,7 +76,7 @@ func main() {
 
 	// Optional: Filter events (e.g., disable network update regeneration)
 	// options.EventFilter = func(collectionName, eventType string) bool {
-	//     if eventType == pbnebula.EventTypeNetworkUpdate {
+	//     if eventType == "network_update" {
 	//         return false // Don't regenerate on network updates
 	//     }
 	//     return true

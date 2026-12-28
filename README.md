@@ -34,7 +34,7 @@ pb-nebula transforms PocketBase into a complete Nebula overlay network managemen
 
 ### 🔒 Security
 - ✅ **PocketBase Auth** - Email/password authentication for hosts
-- ✅ **Self-Service** - Hosts can only access their own records
+- ✅ **Self-Service** - A host can read and change only its own host record
 - ✅ **Hidden Keys** - CA private key hidden from API
 - ✅ **At-Rest Encryption** - Optional AES-256-GCM encryption of CA + host private keys
 - ✅ **Certificate Revocation** - Deactivating a host blocklists its certificate across the network
@@ -168,7 +168,9 @@ Host configurations with PocketBase authentication.
 | expires_at | date | Certificate expiration |
 | active | bool | Host is a member of the network. Setting it `false` blocklists its certificate — see [Certificate Revocation](#certificate-revocation) |
 
-**Security:** Users can only access their own records (self-service).
+**Security:** A host can read and change only its own host record. By default any
+authenticated record can also create hosts, and create, change and delete
+networks. Tighten those API rules in your application.
 
 ## Usage Guide
 
@@ -304,7 +306,7 @@ curl http://127.0.0.1:8090/api/collections/nebula_hosts/records/<host_id> \
 
 ```bash
 # Download Nebula binary
-curl -LO https://github.com/slackhq/nebula/releases/download/v1.9.5/nebula-linux-amd64.tar.gz
+curl -LO https://github.com/slackhq/nebula/releases/download/v1.12.0/nebula-linux-amd64.tar.gz
 tar xzf nebula-linux-amd64.tar.gz
 
 # Start Nebula with downloaded config
@@ -322,6 +324,8 @@ These fields are **embedded in the certificate** and require regeneration:
 | Field Changed | Action | Why |
 |--------------|--------|-----|
 | `groups` | Regenerate certificate + config | Groups are in the certificate |
+| `hostname`, `overlay_ip` | Regenerate certificate + config | Both are in the certificate |
+| `unsafe_networks` | Regenerate certificate + config | Nebula authorizes routing from the certificate |
 | `validity_years` | Regenerate certificate + config | Changes certificate lifetime |
 
 Each of these, and `renew`, also **revokes the certificate it replaced**, so
@@ -330,7 +334,7 @@ every other config under the CA is regenerated with it in `pki.blocklist` — se
 
 **Log Output:**
 ```
-[15:04:05] ℹ️  INFO Groups changed for web-01, regenerating certificate
+[15:04:05] ℹ️  INFO Certificate field(s) groups changed for host web-01, regenerating certificate
 [15:04:05] 🔐 CERT Regenerating certificate and config for web-01...
 [15:04:05] ✅ SUCCESS Regenerated certificate and config for web-01
 ```
@@ -352,7 +356,7 @@ These fields are **only in the config** and don't require certificate regenerati
 
 **Log Output:**
 ```
-[15:04:05] ℹ️  INFO Firewall inbound rules changed for web-01, regenerating config
+[15:04:05] ℹ️  INFO Config field(s) firewall_inbound changed for host web-01, regenerating config
 [15:04:05] 📝 CONFIG Regenerating config for web-01...
 [15:04:05] ✅ SUCCESS Regenerated config for web-01
 ```
@@ -362,12 +366,10 @@ These fields are **only in the config** and don't require certificate regenerati
 These fields don't affect certificates or configs:
 
 - `email`, `password` - Auth only
-- `hostname` - Can't change (in certificate)
-- `overlay_ip` - Can't change (in certificate)
 
 **Log Output:**
 ```
-[15:04:05] ℹ️  INFO No meaningful changes detected for web-01, skipping regeneration
+[15:04:05] ℹ️  INFO No meaningful changes detected for host web-01, skipping regeneration
 ```
 
 ## Certificate Revocation
@@ -1001,17 +1003,9 @@ config in the network.
 
 ### Event Types
 
-```go
-const (
-    EventTypeCACreate      = "ca_create"
-    EventTypeNetworkCreate = "network_create"
-    EventTypeNetworkUpdate = "network_update"
-    EventTypeHostCreate    = "host_create"
-    EventTypeHostUpdate    = "host_update"
-)
-```
-
-Used with `EventFilter` for custom event handling.
+`EventFilter` receives one of these strings as `eventType`: `ca_create`,
+`ca_update`, `ca_rotate`, `network_create`, `network_update`, `network_delete`,
+`host_create`, `host_update`, `host_delete`, `host_renew`.
 
 ## Logging
 
@@ -1022,7 +1016,7 @@ pb-nebula provides detailed logging with emoji prefixes for quick status recogni
 [15:04:05] ✅ SUCCESS Collections initialized
 [15:04:05] 🔐 CERT Generating certificate for web-01...
 [15:04:05] 📝 CONFIG Regenerating config for web-01...
-[15:04:05] ℹ️  INFO Groups changed for web-01, regenerating certificate
+[15:04:05] ℹ️  INFO Certificate field(s) groups changed for host web-01, regenerating certificate
 [15:04:05] ⚠️  WARNING Failed to find hosts in network
 [15:04:05] ❌ ERROR Failed to generate certificate
 ```
