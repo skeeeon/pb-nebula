@@ -28,6 +28,7 @@ package pbnebula
 
 import (
 	"fmt"
+	"strings"
 
 	"ganigeorgiev.com/pocketbase/pocketbase"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
@@ -174,6 +175,17 @@ func initializeComponents(app *pocketbase.PocketBase, options Options) error {
 	// the operator through the `renew` field, not by a library upgrade.
 	syncManager.AuditHostCertNetworkMasks("")
 	syncManager.WarnOnExpiringCAs()
+
+	// Likewise the API rules: they are the application's to change.
+	open, err := collectionManager.OpenRules()
+	if err != nil {
+		return WrapError(err, "failed to check API rules")
+	}
+	if len(open) > 0 {
+		logger.Warning("SECURITY: these API rules still have the open default from before pb-nebula v0.9.0: %s. "+
+			"With them, any signed-in user can add a host to the network, and a host can put itself in any group. "+
+			"Set them to superusers only, or to a rule of your own", strings.Join(open, ", "))
+	}
 
 	logger.Success("🎉 pb-nebula initialized successfully!")
 	logger.Info("Collections: %s, %s, %s",

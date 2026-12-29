@@ -168,9 +168,24 @@ Host configurations with PocketBase authentication.
 | expires_at | date | Certificate expiration |
 | active | bool | Host is a member of the network. Setting it `false` blocklists its certificate — see [Certificate Revocation](#certificate-revocation) |
 
-**Security:** A host can read and change only its own host record. By default any
-authenticated record can also create hosts, and create, change and delete
-networks. Tighten those API rules in your application.
+**Security:** A host can read its own record, and any signed-in record can read
+active networks. Only a superuser can create, change or delete hosts and
+networks, until your application opens those API rules.
+
+**Take care when you open them:**
+
+- Whoever can create a host can join the network, in any group.
+- Do not let a host update its own record. Its `groups` and `unsafe_networks`
+  are signed into its certificate, so it could make itself an admin.
+
+> **Upgrading from v0.8.0 or earlier?** Those versions created these rules open:
+> any signed-in record could create hosts and change networks, and a host could
+> change its own record. pb-nebula never changes the rules of an existing
+> collection, so **an existing install stays open until you change them**. In the
+> admin UI, set the create, update and delete rules of `nebula_hosts` and
+> `nebula_networks` to superusers only, or to a rule of your own. Until then,
+> pb-nebula logs a warning at every start. Also look for hosts and groups that
+> you did not create.
 
 ## Usage Guide
 
@@ -517,6 +532,9 @@ private key.
 - **The key arrives in an ordinary update** (or on create). It is a certificate
   field, so it signs the host's first certificate. On an inactive host it is
   stored and signed on reactivation, like any other certificate change.
+- **Your application passes the key on.** A host cannot update its own record
+  (see [`nebula_hosts`](#nebula_hosts-auth-collection)), so add a route that signs in the device and
+  saves only `public_key`.
 - **`pki.key` in its config is a path,** `/etc/nebula/host.key`
   (`pbnebula.DeviceHostKeyPath`), the one in Nebula's own example config.
   Nebula reads a path there as readily as an inline key. An agent overrides it;
@@ -1141,7 +1159,11 @@ way. An inactive host is not re-issued: reactivating it issues a new pair.
    - Redeploy peer configs (`SIGHUP` is enough) for the revocation to take effect
    - See [Certificate Revocation](#certificate-revocation)
 
-6. **Network Isolation**
+6. **Open API Rules Carefully**
+   - Hosts and networks can be written only by a superuser by default
+   - Never let a host update its own record: it could change its own groups
+
+7. **Network Isolation**
    - Use separate networks for different security zones
    - Apply firewall rules based on certificate groups
    - Follow principle of least privilege

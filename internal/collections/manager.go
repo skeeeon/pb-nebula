@@ -262,7 +262,7 @@ func caFields() []core.Field {
 //
 // SECURITY MODEL:
 // - Authenticated users can list and view active networks
-// - Only authenticated users can create/update/delete networks
+// - Only superusers can create/update/delete networks
 // - Network isolation handled by Nebula, not PocketBase rules
 //
 // NEBULA FIREWALL DESIGN:
@@ -290,12 +290,12 @@ func (cm *Manager) createNetworksCollection() error {
 
 	collection := core.NewBaseCollection(cm.options.NetworkCollectionName)
 
-	// Security rules - authenticated users can access
+	// Writing a network is for superusers until the application opens a rule.
 	collection.ListRule = types.Pointer("@request.auth.id != '' && active = true")
 	collection.ViewRule = types.Pointer("@request.auth.id != '' && active = true")
-	collection.CreateRule = types.Pointer("@request.auth.id != ''")
-	collection.UpdateRule = types.Pointer("@request.auth.id != ''")
-	collection.DeleteRule = types.Pointer("@request.auth.id != ''")
+	collection.CreateRule = nil
+	collection.UpdateRule = nil
+	collection.DeleteRule = nil
 
 	collection.Fields.Add(networkFields()...)
 
@@ -372,9 +372,8 @@ func networkFields() []core.Field {
 // - Extended with Nebula credentials
 //
 // SECURITY MODEL:
-// - Users can only access their own records (self-service)
-// - Authenticated users can create new users
-// - Admin users can manage all users
+// - A host can read its own record, and nothing else
+// - Only superusers can create/update/delete hosts
 //
 // NEBULA INTEGRATION:
 // - hostname: Nebula identity
@@ -411,12 +410,14 @@ func (cm *Manager) createHostsCollection() error {
 
 	collection := core.NewAuthCollection(cm.options.HostCollectionName)
 
-	// Security rules - users can only access their own records
+	// A host can read its own record, which holds its config. It must not write it: the
+	// groups and unsafe_networks are signed into its certificate, so a host that could
+	// edit them could make itself an admin. Creating one is joining the mesh.
 	collection.ListRule = types.Pointer("@request.auth.id = id")
 	collection.ViewRule = types.Pointer("@request.auth.id = id")
-	collection.CreateRule = types.Pointer("@request.auth.id != ''")
-	collection.UpdateRule = types.Pointer("@request.auth.id = id")
-	collection.DeleteRule = types.Pointer("@request.auth.id = id")
+	collection.CreateRule = nil
+	collection.UpdateRule = nil
+	collection.DeleteRule = nil
 
 	collection.Fields.Add(hostFields()...)
 
@@ -652,4 +653,39 @@ func hostFields() []core.Field {
 			Name: "renew",
 		},
 	}
+}
+
+// OpenRules lists the write rules that still hold the open default pb-nebula created
+// before v0.9.0. Rules on an existing collection are the application's, so they are
+// reported and never changed.
+func (cm *Manager) OpenRules() ([]string, error) {
+	const signedIn, self = "@request.auth.id != ''", "@request.auth.id = id"
+
+	open := []string{}
+	for _, c := range []struct {
+		name                   string
+		create, update, delete string
+	}{
+		{cm.options.NetworkCollectionName, signedIn, signedIn, signedIn},
+		{cm.options.HostCollectionName, signedIn, self, self},
+	} {
+		collection, err := cm.app.FindCollectionByNameOrId(c.name)
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range []struct {
+			name string
+			rule *string
+			old  string
+		}{
+			{"createRule", collection.CreateRule, c.create},
+			{"updateRule", collection.UpdateRule, c.update},
+			{"deleteRule", collection.DeleteRule, c.delete},
+		} {
+			if r.rule != nil && *r.rule == r.old {
+				open = append(open, c.name+"."+r.name)
+			}
+		}
+	}
+	return open, nil
 }

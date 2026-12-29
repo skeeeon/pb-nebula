@@ -46,7 +46,7 @@ Do not reorder or move initialization out of the `OnBootstrap` callback — coll
 ### The three collections
 - `nebula_ca` — base collection, admin-only, `private_key` is `Hidden: true` (not exposed via API). Unique index on `name`. **Multiple CAs are supported** — each CA roots its own independent mesh and can serve multiple networks.
 - `nebula_networks` — base collection. Unique per CA: composite indexes on `(ca_id, name)` and `(ca_id, cidr_range)`. The `ca_id` relation is added in a **second save** after the collection exists, because PocketBase relation fields need a target collection ID. If you add a new relation field, follow this same two-phase pattern (see `createNetworksCollection` and `createHostsCollection`).
-- `nebula_hosts` — **auth collection** (PocketBase email/password). Access rules are self-service (`@request.auth.id = id`). Unique per network: composite indexes on `(network_id, overlay_ip)` and `(network_id, hostname)`.
+- `nebula_hosts` — **auth collection** (PocketBase email/password). A host can read its own record and write nothing: `groups` and `unsafe_networks` are signed into its certificate, so a self-update rule lets it promote itself. Before v0.9.0 the write rules on hosts and networks were open by default; `OpenRules` reports an install that still has them, and never changes it. Unique per network: composite indexes on `(network_id, overlay_ip)` and `(network_id, hostname)`.
 
 **`nebula_networks` is a pb-nebula construct — Nebula has no such object.** Knowing what it is and is not decides where new settings go:
 
