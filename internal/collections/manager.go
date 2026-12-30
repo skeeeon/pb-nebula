@@ -405,6 +405,9 @@ func (cm *Manager) createHostsCollection() error {
 	// An existing collection is migrated, not recreated
 	existing, err := cm.app.FindCollectionByNameOrId(cm.options.HostCollectionName)
 	if err == nil {
+		if err := cm.ensureConfigYAMLSize(existing); err != nil {
+			return err
+		}
 		return cm.addMissingFields(existing, hostFields())
 	}
 
@@ -447,6 +450,24 @@ func (cm *Manager) createHostsCollection() error {
 		"CREATE UNIQUE INDEX idx_host_network_hostname ON " + cm.options.HostCollectionName + " (network_id, hostname)",
 	}
 
+	return cm.app.Save(collection)
+}
+
+// configYAMLMaxLength is the size of nebula_hosts.config_yaml. The blocklist is
+// at most 1000 entries of about 75 bytes (maxBlocklistEntries in internal/sync),
+// which leaves more than half of this for the rest of the host's config.
+const configYAMLMaxLength = 200000
+
+// ensureConfigYAMLSize widens config_yaml on a collection made before v0.10.0,
+// where it held 50000 bytes. A config over the limit cannot be saved, so the
+// host kept its old one and never learned of a new revocation. It never narrows
+// a field the application made larger.
+func (cm *Manager) ensureConfigYAMLSize(collection *core.Collection) error {
+	field, ok := collection.Fields.GetByName("config_yaml").(*core.TextField)
+	if !ok || field.Max >= configYAMLMaxLength {
+		return nil
+	}
+	field.Max = configYAMLMaxLength
 	return cm.app.Save(collection)
 }
 
@@ -586,7 +607,7 @@ func hostFields() []core.Field {
 		},
 		&core.TextField{
 			Name: "config_yaml",
-			Max:  50000,
+			Max:  configYAMLMaxLength,
 		},
 
 		// Certificates this host was issued and no longer holds, as PEM, kept
@@ -594,7 +615,7 @@ func hostFields() []core.Field {
 		// replaced certificate is valid until it expires. revoked ones are
 		// refused always, retired ones once the host is inactive. Written by
 		// pb-nebula only. No MaxSize: PocketBase's 1 MB default, because the
-		// 50000-byte config_yaml cap binds long before either list gets large.
+		// sync package stops revoking at 1000 certificates per CA.
 		&core.JSONField{
 			Name: "revoked_certificates",
 		},

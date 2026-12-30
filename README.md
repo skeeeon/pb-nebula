@@ -445,10 +445,9 @@ feature. Fingerprints are sorted — unsorted, map iteration order would make
 every regeneration look like a change.
 
 A host with no certificate yet is skipped. One unparseable certificate is logged
-and omitted rather than costing the network its entire blocklist, and a failure
-to build the list is never fatal: a config without a blocklist is the config
-this library generated for years, and failing would stop a host getting any
-config at all.
+and omitted rather than costing the network its entire blocklist. If the list
+cannot be read at all, no config is written: each host keeps the one it has,
+because a config without its blocklist would let every revoked host back in.
 
 ### A replaced certificate is still valid
 
@@ -470,8 +469,9 @@ the host, until it expires or its CA leaves the trust bundle, and lists it:
 Kept as `revoked_certificates` and `retired_certificates` on the host, as PEM.
 A certificate whose CA has left the bundle is never listed, since no host can
 verify it, so a finished CA rotation empties the list of everything the old CA
-signed. That is the remedy if the list grows toward the 50000-byte
-`config_yaml` cap (about 75 bytes an entry); pb-nebula warns past 400 entries.
+signed. That is the remedy if the list gets long. pb-nebula warns past 800
+entries, and at 1000 it refuses a save that would revoke another certificate
+with a 400 (`ErrBlocklistFull`), because the hosts could not be told about it.
 
 ### Deactivate to revoke — do not delete
 

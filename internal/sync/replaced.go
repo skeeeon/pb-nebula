@@ -88,7 +88,7 @@ func blocklistCandidates(record *core.Record) []string {
 //
 // Blocklisting anything else buys nothing, because Nebula refuses it already,
 // and every entry costs about 75 bytes of every config_yaml under the CA, which
-// is capped at 50000. The issuer half is what lets a CA rotation clear the
+// is capped at 200000. The issuer half is what lets a CA rotation clear the
 // list: once finish drops the outgoing CA, nothing it signed is listed. That is
 // safe because the bundle and the blocklist arrive in the same config_yaml, so
 // no host ever holds the shorter list while it still trusts the old CA.

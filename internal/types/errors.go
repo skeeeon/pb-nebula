@@ -37,6 +37,7 @@ var (
 	ErrInvalidHostPort       = errors.New("invalid host:port address")
 	ErrInvalidAllowList      = errors.New("invalid allow list")
 	ErrHostInactive          = errors.New("host is inactive")
+	ErrBlocklistFull         = errors.New("revocation blocklist is full")
 
 	// Device-held key errors. A host with device_key = true holds only the
 	// public half of its key pair, as `nebula-cert keygen` writes it.

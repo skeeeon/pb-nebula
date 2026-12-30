@@ -42,6 +42,10 @@ var (
 	ErrInvalidAllowList      = types.ErrInvalidAllowList
 	ErrHostInactive          = types.ErrHostInactive
 
+	// ErrBlocklistFull refuses a save that would revoke one more certificate
+	// under a CA whose hosts have no room for it. Rotating the CA clears the list.
+	ErrBlocklistFull = types.ErrBlocklistFull
+
 	// Device-held key errors, returned (as a 400) by a save that breaks a
 	// device_key invariant. Match with errors.Is.
 	ErrDeviceKeyFrozen        = types.ErrDeviceKeyFrozen

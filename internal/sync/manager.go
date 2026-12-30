@@ -487,6 +487,9 @@ func (sm *Manager) setupHostHooks() {
 		if err := checkHostRenew(e.Record, e.Record.Original()); err != nil {
 			return badRequest(err)
 		}
+		if err := sm.checkRevocation(e.Record, e.Record.Original()); err != nil {
+			return badRequest(err)
+		}
 
 		return e.Next()
 	})
@@ -509,6 +512,12 @@ func (sm *Manager) setupHostHooks() {
 		}
 		if err := sm.checkHostUpdate(e.App, e.Record); err != nil {
 			return err
+		}
+		// An internal save stores what this save's own request already passed.
+		if !sm.isInternalSave(e.Record) {
+			if err := sm.checkRevocation(e.Record, e.Record.Original()); err != nil {
+				return err
+			}
 		}
 		return e.Next()
 	})
@@ -791,15 +800,14 @@ func (sm *Manager) setupHostHooks() {
 			sm.logger.Config("Regenerating config for host %s...", e.Record.GetString("hostname"))
 
 			if err := sm.generateHostConfig(e.Record); err != nil {
-				sm.logger.Warning("Failed to regenerate config for host %s: %v", e.Record.Id, err)
-				return e.Next()
+				// Not a return: the peers below still have to hear of a
+				// revocation when this host's own config cannot be rendered.
+				sm.logger.Error("Failed to regenerate config for host %s: %v", e.Record.Id, err)
+			} else if err := sm.saveInternal(e.Record); err != nil {
+				sm.logger.Error("Failed to save host %s: %v", e.Record.Id, err)
+			} else {
+				sm.logger.Success("Regenerated config for host %s", e.Record.GetString("hostname"))
 			}
-
-			if err := sm.saveInternal(e.Record); err != nil {
-				sm.logger.Warning("Failed to save host %s: %v", e.Record.Id, err)
-			}
-
-			sm.logger.Success("Regenerated config for host %s", e.Record.GetString("hostname"))
 		}
 
 		// Fan out to peers AFTER this host's own regeneration so peers see
@@ -874,6 +882,53 @@ func checkHostRenew(record, original *core.Record) error {
 		"and a renewed one would be revoked too; "+
 		"reactivate the host instead, which issues a new certificate",
 		types.ErrHostInactive, record.GetString("hostname"))
+}
+
+// checkRevocation refuses a save that revokes a certificate its peers could not
+// be told about: the blocklist cannot be read, or it is full.
+//
+// The peers' configs are rendered after the save commits, where a failure can
+// only be logged. The save would answer 200 for a host that every peer still
+// accepts, so the two causes that can be known in advance are checked here.
+//
+// RETURNS:
+// - an error wrapping ErrBlocklistFull, the read error, or nil
+func (sm *Manager) checkRevocation(record, original *core.Record) error {
+	if original == nil || !revokes(record, original) {
+		return nil
+	}
+	network, err := sm.app.FindRecordById(sm.options.NetworkCollectionName, record.GetString("network_id"))
+	if err != nil {
+		return fmt.Errorf("%w: %v", types.ErrNetworkNotFound, err)
+	}
+	blocklist, err := sm.getBlocklist(network.GetString("ca_id"))
+	if err != nil {
+		return fmt.Errorf("cannot read the revocation blocklist, so nothing was changed: %w", err)
+	}
+	return blocklistRoom(len(blocklist))
+}
+
+// blocklistRoom refuses one more revocation once a CA has maxBlocklistEntries.
+func blocklistRoom(entries int) error {
+	if entries < maxBlocklistEntries {
+		return nil
+	}
+	return fmt.Errorf("%w: this CA has %d revoked certificates that are still valid, and a host config has room for %d; "+
+		"rotate the CA, which clears the list when it finishes",
+		types.ErrBlocklistFull, entries, maxBlocklistEntries)
+}
+
+// revokes reports whether a save adds to the blocklist: it deactivates a host
+// that holds a certificate, or re-issues the certificate of an active one.
+// Reactivation adds nothing, because the host's certificates are listed already.
+func revokes(record, original *core.Record) bool {
+	if !original.GetBool("active") || original.GetString("certificate") == "" {
+		return false
+	}
+	return !record.GetBool("active") ||
+		len(changedFields(original, record, certFields)) > 0 ||
+		(record.GetInt("validity_years") > 0 && record.GetInt("validity_years") != original.GetInt("validity_years")) ||
+		(record.GetBool("renew") && !original.GetBool("renew"))
 }
 
 // badRequest turns a validation error into a 400 whose message survives the
@@ -1133,6 +1188,11 @@ func (sm *Manager) regenerateNetworkHostConfigs(networkID, excludeHostID string)
 		regenerated++
 	}
 
+	if regenerated < total {
+		sm.logger.Error("Regenerated configs for only %d/%d hosts in network %s. The others keep their old config, without any new revocation, until the next regeneration",
+			regenerated, total, networkID)
+		return
+	}
 	sm.logger.Success("Regenerated configs for %d/%d hosts in network %s", regenerated, total, networkID)
 }
 
@@ -1347,8 +1407,7 @@ func (sm *Manager) loadNetworkConfigContext(networkID string) (*networkConfigCon
 	// That is what makes rotation self-healing: any regeneration, for any
 	// reason, hands out the CURRENT bundle, so finishing a rotation or
 	// recovering a partial one needs no re-signing. A lookup failure is not
-	// fatal -- fall back to the denormalized single certificate, matching the
-	// never-fatal discipline getBlocklist already follows.
+	// fatal -- fall back to the denormalized single certificate.
 	if ca, err := sm.app.FindRecordById(sm.options.CACollectionName, network.GetString("ca_id")); err == nil {
 		ctx.caBundle = caBundle(ca)
 	} else {
@@ -1374,10 +1433,10 @@ func (sm *Manager) loadNetworkConfigContext(networkID string) (*networkConfigCon
 	// CA, not just this network. See getBlocklist.
 	ctx.blocklist, err = sm.getBlocklist(network.GetString("ca_id"))
 	if err != nil {
-		// Never fatal: a config without a blocklist is the config this library
-		// generated for years, and failing here would stop a host getting ANY
-		// config at all.
-		sm.logger.Warning("Failed to build revocation blocklist for network %s: %v", network.Id, err)
+		// Fatal, unlike the CA lookup above. A config without its blocklist
+		// looks complete and lets every revoked host back in. The config the
+		// host already has is the safer one to keep.
+		return nil, fmt.Errorf("failed to build revocation blocklist: %w", err)
 	}
 
 	return ctx, nil
@@ -1500,7 +1559,7 @@ func (sm *Manager) getBlocklist(caID string) ([]string, error) {
 		for _, certPEM := range blocklistCandidates(record) {
 			// Drop what Nebula refuses already: an expired certificate, or
 			// one whose CA has left the bundle. Without this the list only
-			// ever grows, in a config_yaml field capped at 50000 bytes.
+			// ever grows, and it is limited (maxBlocklistEntries).
 			// Validity is read from the certificate, not from expires_at, for
 			// the same reason the expiry clamp does.
 			keep, err := stillAccepted(certPEM, trusted, now)
@@ -1518,22 +1577,25 @@ func (sm *Manager) getBlocklist(caID string) ([]string, error) {
 		}
 	}
 
-	// About 75 bytes of every config under the CA per entry, against a 50000
-	// cap. A config over the cap cannot be saved, so every regeneration under
-	// the CA would fail, revocations included. Warn well before that.
+	// Each entry is about 75 bytes of every config under the CA. Warn well
+	// before checkRevocation starts to refuse.
 	if len(fingerprints) > blocklistWarnEntries {
-		sm.logger.Warning("pki.blocklist for CA %s has %d entries, about %d bytes of every host config (capped at 50000). "+
+		sm.logger.Warning("pki.blocklist for CA %s has %d entries. At %d no more hosts can be deactivated or re-issued. "+
 			"Rotating the CA clears every certificate the old CA signed once finish runs.",
-			caID, len(fingerprints), len(fingerprints)*75)
+			caID, len(fingerprints), maxBlocklistEntries)
 	}
 
 	sort.Strings(fingerprints)
 	return fingerprints, nil
 }
 
-// blocklistWarnEntries is where getBlocklist starts warning: about 30000 bytes
-// of blocklist, leaving the rest of the 50000-byte config_yaml for the host.
-const blocklistWarnEntries = 400
+// maxBlocklistEntries is how many revoked certificates a CA may have: about
+// 75000 bytes of the 200000 in config_yaml. getBlocklist starts warning at
+// blocklistWarnEntries.
+const (
+	maxBlocklistEntries  = 1000
+	blocklistWarnEntries = 800
+)
 
 // getLighthouses queries all active lighthouse hosts in a network.
 //
