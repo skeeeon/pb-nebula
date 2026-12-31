@@ -69,7 +69,7 @@ func TestDefaultRules(t *testing.T) {
 		return v
 	}
 	ca := save("nebula_ca", map[string]any{"name": "ca", "validity_years": 10})
-	network := save("nebula_networks", map[string]any{"name": "net", "cidr_range": "10.9.0.0/16", "ca_id": ca.Id, "active": true})
+	network := save("nebula_networks", map[string]any{"name": "net", "cidr_range": "10.9.0.0/16", "ca_id": ca.Id})
 	sensor := save("nebula_hosts", host("sensor", "10.9.0.2", network.Id))
 	other := save("nebula_hosts", host("other", "10.9.0.3", network.Id))
 	user := save("users", login("user@example.com"))
@@ -117,7 +117,7 @@ func TestDefaultRules(t *testing.T) {
 	hosts, networks := "nebula_hosts/records", "nebula_networks/records"
 	admin := map[string]any{"groups": []string{"admin"}}
 	off := map[string]any{"active": false}
-	newNetwork := map[string]any{"name": "mine", "cidr_range": "10.8.0.0/16", "ca_id": ca.Id, "active": true}
+	newNetwork := map[string]any{"name": "mine", "cidr_range": "10.8.0.0/16", "ca_id": ca.Id}
 
 	// Each refused write is then made by a superuser, which shows that the request itself
 	// was good. Deletes come last.

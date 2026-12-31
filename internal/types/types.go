@@ -50,7 +50,6 @@ type NetworkRecord struct {
 	CIDRRange   string    `json:"cidr_range"`  // IPv4 CIDR (e.g., "10.128.0.0/16")
 	Description string    `json:"description"` // Network description
 	CAID        string    `json:"ca_id"`       // Relation to nebula_ca
-	Active      bool      `json:"active"`      // Network enable/disable flag
 	Created     time.Time `json:"created"`     // Creation timestamp
 	Updated     time.Time `json:"updated"`     // Last update timestamp
 }

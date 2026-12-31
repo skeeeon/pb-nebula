@@ -261,7 +261,7 @@ func caFields() []core.Field {
 // Networks define CIDR ranges only - firewall rules are host-based in Nebula.
 //
 // SECURITY MODEL:
-// - Authenticated users can list and view active networks
+// - Authenticated users can list and view networks
 // - Only superusers can create/update/delete networks
 // - Network isolation handled by Nebula, not PocketBase rules
 //
@@ -275,7 +275,6 @@ func caFields() []core.Field {
 // - Identity: name, description
 // - Network: cidr_range (IPv4 only for now)
 // - Relation: ca_id (to nebula_ca)
-// - Management: active (enable/disable)
 // - Metadata: created, updated timestamps
 //
 // RETURNS:
@@ -291,8 +290,8 @@ func (cm *Manager) createNetworksCollection() error {
 	collection := core.NewBaseCollection(cm.options.NetworkCollectionName)
 
 	// Writing a network is for superusers until the application opens a rule.
-	collection.ListRule = types.Pointer("@request.auth.id != '' && active = true")
-	collection.ViewRule = types.Pointer("@request.auth.id != '' && active = true")
+	collection.ListRule = types.Pointer("@request.auth.id != ''")
+	collection.ViewRule = types.Pointer("@request.auth.id != ''")
 	collection.CreateRule = nil
 	collection.UpdateRule = nil
 	collection.DeleteRule = nil
@@ -346,9 +345,6 @@ func networkFields() []core.Field {
 			Name:     "cidr_range",
 			Required: true,
 			Max:      50,
-		},
-		&core.BoolField{
-			Name: "active",
 		},
 		&core.AutodateField{
 			Name:     "created",

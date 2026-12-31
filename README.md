@@ -133,7 +133,6 @@ Network definitions for tenant isolation.
 | cidr_range | text | IPv4 CIDR (e.g., "10.128.0.0/16") |
 | description | text | Network description |
 | ca_id | relation | Link to nebula_ca |
-| active | bool | Enable/disable network |
 
 **Uniqueness:** Network `name` and `cidr_range` are unique per CA — the same
 name or CIDR can exist under different CAs (separate meshes).
@@ -169,7 +168,7 @@ Host configurations with PocketBase authentication.
 | active | bool | Host is a member of the network. Setting it `false` blocklists its certificate — see [Certificate Revocation](#certificate-revocation) |
 
 **Security:** A host can read its own record, and any signed-in record can read
-active networks. Only a superuser can create, change or delete hosts and
+networks. Only a superuser can create, change or delete hosts and
 networks, until your application opens those API rules.
 
 **Take care when you open them:**

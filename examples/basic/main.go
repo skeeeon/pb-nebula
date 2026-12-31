@@ -44,7 +44,7 @@ import (
 //	curl -X POST http://127.0.0.1:8090/api/collections/nebula_networks/records \
 //	  -H "Content-Type: application/json" \
 //	  -H "Authorization: $ADMIN_TOKEN" \
-//	  -d '{"name":"prod","cidr_range":"10.128.0.0/16","ca_id":"<ca_id>","active":true}'
+//	  -d '{"name":"prod","cidr_range":"10.128.0.0/16","ca_id":"<ca_id>"}'
 //
 //	# Create lighthouse (active:true makes it visible to peer configs)
 //	curl -X POST http://127.0.0.1:8090/api/collections/nebula_hosts/records \
